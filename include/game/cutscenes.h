@@ -18,6 +18,33 @@ struct VideoController;
 // joint (game/dynamicscenery.h's), played a frame of the part at a time; the frame 0xFFFF plays a track's values at the end (what
 // skipping a cutscene leaves)
 
+#ifdef TT_LAB_CUTSCENES
+// TT Lab's cutscenes (docs/DEVELOPMENT.md, "TT Lab's cutscenes"): QueueObjectVideo's word with the mark (bit 24) is the cutscene's
+// number, the music track (the music bank's index, in the context music's slot and the movie group), no music (the cutscene starts
+// once it's read, the slot left alone), the track looping, the music playing on after the end (the end, CancelVideo and a reset
+// don't fade it) and the level music paused, which isn't made (the music players can't pause a slot, only fade it out and start its
+// track over). Without the mark the word is retail's: the number alone, track 1, faded at the end. The video controller keeps the
+// word's bits 20-24 (its settings) where retail has a pointer nothing sets
+union CutsceneWord
+{
+    u32 value;
+    struct
+    {
+        u32 number : 10;
+        u32 track : 10;
+        u32 noMusic : 1;
+        u32 loops : 1;
+        u32 playsOn : 1;
+        u32 levelMusicPaused : 1;
+        u32 ttLab : 1;
+        u32 unused25 : 7;
+    };
+
+    static constexpr u32 Settings = 0x01F00000;
+};
+CHECK_SIZE(CutsceneWord, 4);
+#endif
+
 // A cutscene's track of an instance (0x4C bytes): the model it's played on (the instance the video controller was given for the
 // model, else one made for it; NoModelId none), whether its animation has blend shapes, its values (the position's x, y and z,
 // the turns about x, y and z, then shown above a half), its animation's joints and blend shapes, its values at the end, and two
@@ -95,7 +122,9 @@ struct Cutscene
     u8 instanceTrackCount;
     u8 soundTrackCount;
     u8 emitterTrackCount;
-    u8 unused0D[3];
+    // Nothing reads it in retail; TT Lab's cutscenes (TT_LAB_CUTSCENES) set it while a reader writes the part, which nothing frees then
+    u8 reading;
+    u8 unused0E[2];
     u32 unused10[4];
     CutsceneCameraTrack camera;
     u8 unused40[0x5C - 0x40];

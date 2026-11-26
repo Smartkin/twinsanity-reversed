@@ -140,8 +140,9 @@ Run `configure.py` again when C++ files were added or removed (a pull can bring 
 `symbol_addrs.txt` changed, since the asm takes its names from it.
 
 This branch (`tt-lab`) is the one [TT Lab](https://github.com/Smartkin/TT-Lab) builds the game's engine from. Its
-`TT_LAB_DEV` option makes the development build TT Lab's Play runs in PCSX2; without it the build is `master`'s. See
-[TT Lab's development builds](docs/DEVELOPMENT.md#tt-labs-development-builds).
+`TT_LAB_DEV` option makes the development build TT Lab's Play runs in PCSX2; without it the build is `master`'s but for TT Lab's
+recorded cutscenes, which every build of the branch has. See [TT Lab's development builds](docs/DEVELOPMENT.md#tt-labs-development-builds)
+and [TT Lab's cutscenes](docs/DEVELOPMENT.md#tt-labs-cutscenes).
 
 On Linux, `tools/run_pcsx2.py` and `tools/render_check.py` test builds in PCSX2's Flatpak: see
 [Testing in PCSX2](docs/DEVELOPMENT.md#testing-in-pcsx2).

@@ -40,6 +40,21 @@ extern "C"
     // the next part is marked read
     void CutscenePartRead(VideoController* controller, Cutscene* cutscene) RETAIL(FUN_0029eac8);
 
+#ifdef TT_LAB_CUTSCENES
+}
+
+// TT Lab's cutscenes: whether the queued cutscene has no music (none asked for, or no player took the request) and whether its music
+// isn't faded at its end; a part let go of unless a reader still writes it (its reader lets go of it once it's done); the cutscene,
+// music-only or not, that's queued, read, playing or paused ended at once (its characters given back while it played, its tracks and
+// parts let go of, its music faded unless it plays on, nothing queued)
+bool CutsceneHasNoMusic(const VideoController* controller);
+bool CutsceneMusicIsKept(const VideoController* controller);
+void DropCutscene(Cutscene* cutscene);
+void EndCutscene(VideoController* controller);
+
+extern "C"
+{
+#endif
     // The module's start-up (a word of its statics nothing reads cleared) and its entry in the start-up list
     void InitCutsceneModule(u32 initialise, u32 priority) RETAIL(FUN_0029e340);
     void ConstructCutsceneModule() RETAIL(FUN_0029f600);

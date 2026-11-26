@@ -366,10 +366,15 @@ struct VideoController
     s32 currentPart;
     u32 readPart;
     Cutscene* cutscene;
-    // A cutscene and an object (destroyed through its vtable) the stop lets go of, which nothing sets
+    // A cutscene and an object (destroyed through its vtable) the stop lets go of, which nothing sets; TT Lab's cutscenes keep their
+    // word's settings in the object's place (game/cutscenes.h's CutsceneWord)
     Cutscene* unused150C;
     Cutscene* nextPart;
-    void* unused1514;
+    union
+    {
+        void* unused1514;
+        u32 cutsceneSettings;
+    };
     u32 startTime;
     u32 now;
     u16 part;

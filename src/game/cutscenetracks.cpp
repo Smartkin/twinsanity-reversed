@@ -342,7 +342,12 @@ void PlayCameraTrackFrame(f32 share, PlayedCameraTrack* played, const CutsceneCa
         played->cuts = cuts;
     }
 
+#ifdef TT_LAB_CUTSCENES
+    // Retail bug: the end frame (skipping) read the cuts 0xFFFF frames in, which can take a shot past the last one
+    if (frame != Cutscene::EndFrame && 0.0f < CutValue(played->cuts, frame, share))
+#else
     if (0.0f < CutValue(played->cuts, frame, share))
+#endif
     {
         if (played->cutting == 0)
         {

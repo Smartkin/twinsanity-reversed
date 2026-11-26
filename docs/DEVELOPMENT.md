@@ -73,8 +73,8 @@ This branch, `tt-lab`, is the one [TT Lab](https://github.com/Smartkin/TT-Lab) b
 project's chunk in PCSX2 from a folder of the game's files with the project's built over them, and the `TT_LAB_DEV` option builds
 the executable it boots there. `tools/build.py --tt-lab-dev` (ninja's `tt-lab-dev` target) compiles `src/` again with the option
 into `build/tt-lab-dev/` and links it with the same asm data into `build/tt-lab-dev/SLES_525.68.elf`, its map
-`build/tt-lab-dev/SLES_525.68.map`. The default target never builds it, and without the option nothing changes: the matching check
-passes and `build/SLES_525.68.elf` comes out byte for byte `master`'s. The option adds no members to the game's structs, so every
+`build/tt-lab-dev/SLES_525.68.map`. The default target never builds it, and without the option nothing changes but TT Lab's
+cutscenes (below, built into every build of this branch): the matching check passes. The option adds no members to the game's structs, so every
 layout and `CHECK_OFFSET` stays; what it keeps is in globals (`g_LevelSelect`, `g_PickedLevel`). What it changes, in
 `#ifdef TT_LAB_DEV` blocks:
 
@@ -153,6 +153,46 @@ close after `FileStreamOpen`'s was passed over (counted in a build made for it) 
 
 The editors' code models take the flags of the usual build (`build/compile_commands.json`), so the `TT_LAB_DEV` parts show as
 inactive there; `-DTT_LAB_DEV` added to the `Add` list in `.clangd` shows them the way the development build compiles them.
+
+## TT Lab's cutscenes
+
+The recorded cutscenes (`CutScene\_<number>_<part>.cts`, `include/game/cutscenes.h`) are what TT Lab makes and its scripts queue.
+Every build of this branch compiles with `TT_LAB_CUTSCENES` (`configure.py`'s `TT_LAB_FLAGS`, in the usual flags, so the normal
+build TT Lab puts on a disc and an engine mod's have it as well as the development build; the matching build has no C++), which
+TT Lab also patches into the retail executables of PAL 1.01, NTSC 1.00 and NTSC 2.00 when a build has cutscenes (its
+`scripts/cutscene_patch`): the two do the same. `g_TtLabCutscenesVersion`, 1, is the version of what this section promises. The
+option adds no members to the game's structs either: the video controller keeps the settings where retail has a pointer nothing sets
+(`cutsceneSettings`, in a union with `unused1514`, which the stop doesn't destroy any more), a part marks itself read in the byte
+after its counts (`Cutscene::reading`).
+
+- **`QueueObjectVideo`'s word** (`CutsceneWord`): with bit 24 set, bits 0-9 are the cutscene's number, 10-19 the music track (an
+  index of the music bank, in the context music's slot and the movie group), 20 no music (nothing asked of the slot, nothing faded:
+  the cutscene starts once its part is read and started), 21 the track loops, 22 it plays on after the end (the end, `CancelVideo`
+  and a reset don't fade it), 23 the level music paused, which isn't made: the game's music players have no pause of their own
+  (MultiStream's `SND_PAUSE` pauses every stream and voice at once, the pause menu's and the movies'), and a track only starts from
+  its start (`StartMusic` reads the bank from the track's offset), so the main slot could only be faded out and started over. Without
+  bit 24 the word is retail's: the whole word is the number, track 1, faded at the end.
+- **181** is tried every frame while the part is read and its music isn't prepared yet (`UpdateReadyCutscene`; retail tried once,
+  when the part was read, and a cutscene whose music came later never started), and counts no frames waited.
+- **The music's request**: the context slot's player is stopped first (a request of the track the slot holds only faded it to full
+  volume, and the cutscene waited for good), and a request no player takes starts the cutscene silent.
+- **DISC ERROR** only counts the frames a playing cutscene's next part is late: retail counted every early or repeated 181 too.
+- **Parts being read** are never freed (`DropCutscene`): stopped, ended or reset meanwhile, the part is let go of by its reader,
+  unread (`CutsceneReader::Read`, `Missing`); retail freed it and the reader wrote into the freed part.
+- **`CancelVideo`** (182) ends a cutscene queued, read, playing or paused at once (`EndCutscene`): its characters given back while
+  it played, its tracks and parts let go of, its music faded unless it plays on, the controller idle. Retail played a single part on
+  to its end and threw a multi-part one's playing part away when the next part came, its characters still taken. A music-only
+  cutscene, or a controller with nothing running (a finished cutscene stays finished), stops as retail's.
+- **A second 180, or a `QueueVideo`,** during a cutscene ends the first that way before queuing (retail overwrote it).
+- **Pausing** while the first part is read leaves the cutscene Ready when the game resumes (retail made it Ready and resuming put
+  Queued back).
+- **No skipping**: no cutscene is skippable, the skip hint never shows (retail made a seen one skippable). The end frame's camera
+  cuts aren't read 0xFFFF frames in any more (`PlayCameraTrackFrame`), though nothing plays the end frame now.
+
+Checked in PCSX2 2.6.3 (2026-11-27) with a cutscene of the PAL beach (one part, Crash taken over, one shot), the development build
+in a folder of the PAL disc's files: the track asked for plays from the cutscene's first frame, 181 right after 180 starts it, it
+ends after its frames with its music faded (or playing on), a looped track loops, without music it starts once read, a 182 right
+after 180 and 181 leaves the controller idle and the game playing, a second 180 during it ends the first and plays the second.
 
 ## Layout
 

@@ -12,7 +12,8 @@ Python running this script, so the same works on Linux and Windows (where ninja 
 
 `ninja tt-lab-dev` (tools/build.py --tt-lab-dev) builds TT Lab's development build: src/ compiled again with TT_LAB_DEV into
 build/tt-lab-dev/, linked with the same asm data into build/tt-lab-dev/SLES_525.68.elf and given its fixed CRC
-(docs/DEVELOPMENT.md, "TT Lab's development builds"). The default target never builds it.
+(docs/DEVELOPMENT.md, "TT Lab's development builds"). The default target never builds it. Every C++ build of this branch has
+TT_LAB_CUTSCENES (docs/DEVELOPMENT.md, "TT Lab's cutscenes").
 """
 import json
 import os
@@ -38,11 +39,14 @@ ASFLAGS = ["-EL", "-march=r5900", "-mabi=n32", "-msingle-float", "-G0", "-no-pad
 # ones without saving them (RigidBody::Step clobbered StepPhysicsWorld's $f21), so the C++ doesn't use them at all. C++26 for
 # asm statements made of constant expressions (abi.h's thunks). The retail code's divisions don't trap on 0
 CALL_SAVED_FPRS = [f"-ffixed-$f{n}" for n in range(21, 32, 2)]
+# What every build of this branch (TT Lab's engine) has: TT Lab's recorded cutscenes, the decoded word and the fixes
+# (docs/DEVELOPMENT.md, "TT Lab's cutscenes"). The matching build has no C++, so it's the retail executable whatever they do
+TT_LAB_FLAGS = ["-DTT_LAB_CUTSCENES"]
 CXXFLAGS = (["-march=r5900", "-mabi=n32", "-msingle-float", "-mno-abicalls", "-G0", "-O2", "-std=gnu++26", "-D_EE",
              "-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics", "-fno-asynchronous-unwind-tables", "-fno-common",
              "-fno-strict-aliasing", "-ffunction-sections", "-mno-check-zero-division", "-ffp-contract=off",
              "-fno-delete-null-pointer-checks", "-Wall", "-Wno-invalid-offsetof"] + CALL_SAVED_FPRS +
-            ["-Iinclude", f"-I{PS2SDK}/ee/include", f"-I{PS2SDK}/common/include"])
+            ["-Iinclude", f"-I{PS2SDK}/ee/include", f"-I{PS2SDK}/common/include"] + TT_LAB_FLAGS)
 
 PLATFORM = os.environ.get("PLATFORM", "ps2")
 

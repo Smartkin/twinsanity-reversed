@@ -53,12 +53,14 @@ void ReadNextPart(VideoController* controller)
     LoadCutscenePart(controller, next, cutscene->number, part);
 }
 
+#ifndef TT_LAB_CUTSCENES
 // What the stop lets go of that nothing sets: destroyed through its vtable, which it starts with
 void DestroyUnused(void* object)
 {
     const GccVTableEntry* vtable = *static_cast<const GccVTableEntry* const*>(object);
     CallVirtual<void>(object, vtable, DestructorSlot, DestroyAndFree);
 }
+#endif
 }
 
 VideoController* ConstructVideoController(void* memory, void* resourceManager, u32 clockIndex)
@@ -111,6 +113,8 @@ VideoController* ConstructVideoController(void* memory, void* resourceManager, u
     return controller;
 }
 
+// TT Lab's cutscenes count no frames waited here: a start tried early or during the playing isn't the disc's lateness, which showed
+// DISC ERROR while a cutscene waited for its part or music; a cutscene without music doesn't wait for it
 u32 StartReadCutscene(VideoController* controller, TimeClock* clock)
 {
     if (controller->state != VideoController::StateReady)
@@ -120,16 +124,26 @@ u32 StartReadCutscene(VideoController* controller, TimeClock* clock)
             controller->bits.waitingForMusic = 1;
         }
 
+#ifndef TT_LAB_CUTSCENES
         controller->waitedFrames++;
+#endif
         return 0;
     }
 
+#ifdef TT_LAB_CUTSCENES
+    if (!CutsceneHasNoMusic(controller) && MusicSlotPrepared(ContextMusicSlot) == 0)
+    {
+        controller->bits.waitingForMusic = 1;
+        return 0;
+    }
+#else
     if (MusicSlotPrepared(ContextMusicSlot) == 0)
     {
         controller->bits.waitingForMusic = 1;
         controller->waitedFrames++;
         return 0;
     }
+#endif
 
     controller->clock = clock;
     controller->bits.waitingForMusic = 0;
@@ -140,17 +154,34 @@ u32 StartReadCutscene(VideoController* controller, TimeClock* clock)
     controller->part = 0;
     controller->now = clock->time;
     TakeCutsceneInstances(controller);
+#ifdef TT_LAB_CUTSCENES
+    if (!CutsceneHasNoMusic(controller))
+    {
+        PlayPreparedMusic(1.0f, 1.0f, 0.0f, ContextMusicSlot);
+    }
+#else
     PlayPreparedMusic(1.0f, 1.0f, 0.0f, ContextMusicSlot);
+#endif
     controller->state = VideoController::StatePlaying;
     ReadNextPart(controller);
     u32 seen = CutsceneSeen(controller);
     controller->waitedFrames = 0;
+#ifdef TT_LAB_CUTSCENES
+    // Never skippable (the skip hint never shows)
+    static_cast<void>(seen);
+    controller->bits.skippable = 0;
+#else
     controller->bits.skippable = seen & 1;
+#endif
     return 1;
 }
 
 void LoadCutscenePart(VideoController* controller, Cutscene* cutscene, s32 number, s32 part)
 {
+#ifdef TT_LAB_CUTSCENES
+    // Until its reader's done (game/cutscenereader.cpp): a stop, an end or a reset meanwhile drops it, and the reader lets go of it
+    cutscene->reading = 1;
+#endif
     String path;
     path.string = nullptr;
     path.length = 0;
@@ -214,6 +245,27 @@ void StopCutscene(VideoController* controller)
     camera->values = nullptr;
     camera->cuts = nullptr;
     camera->shot = 0;
+#ifdef TT_LAB_CUTSCENES
+    // 0x1514 holds the cutscene's settings, and a part being read is its reader's to let go of: freed, the reader wrote into the
+    // freed part (stopped, ended or reset during a part's read)
+    if (controller->cutscene != nullptr)
+    {
+        DropCutscene(controller->cutscene);
+        controller->cutscene = nullptr;
+    }
+
+    if (controller->nextPart != nullptr)
+    {
+        DropCutscene(controller->nextPart);
+        controller->nextPart = nullptr;
+    }
+
+    if (controller->unused150C != nullptr)
+    {
+        DropCutscene(controller->unused150C);
+        controller->unused150C = nullptr;
+    }
+#else
     if (controller->unused1514 != nullptr)
     {
         DestroyUnused(controller->unused1514);
@@ -236,6 +288,7 @@ void StopCutscene(VideoController* controller)
         DestroyCutscene(controller->unused150C, DestroyAndFree);
         controller->unused150C = nullptr;
     }
+#endif
 
     StopCutsceneMusic(controller);
     controller->waitedFrames = 0;

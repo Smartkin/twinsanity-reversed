@@ -379,8 +379,33 @@ void CutsceneReader::Destroy(u32 destroyFlags)
     }
 }
 
+#ifdef TT_LAB_CUTSCENES
+namespace
+{
+// A part's reader is done with it: a part the controller doesn't have any more (it was stopped, ended or reset meanwhile) is let go
+// of here, unread. Whether the reader still had it
+bool ReaderDone(VideoController* controller, Cutscene* cutscene)
+{
+    cutscene->reading = 0;
+    if (cutscene == controller->cutscene || cutscene == controller->nextPart)
+    {
+        return true;
+    }
+
+    DestroyCutscene(cutscene, DestroyAndFree);
+    return false;
+}
+}
+#endif
+
 void CutsceneReader::Read(u8* data, u32 size, ReaderStack*)
 {
+#ifdef TT_LAB_CUTSCENES
+    if (!ReaderDone(controller, cutscene))
+    {
+        return;
+    }
+#endif
     MemoryStream stream;
     MemoryStream::Construct(&stream, data, size, 0, 1);
     ReadCutscene(cutscene, &stream);
@@ -388,9 +413,16 @@ void CutsceneReader::Read(u8* data, u32 size, ReaderStack*)
     stream.Destroy(DestroyOnly);
 }
 
+#ifdef TT_LAB_CUTSCENES
+void CutsceneReader::Missing(u8*, u32, ReaderStack*)
+{
+    ReaderDone(controller, cutscene);
+}
+#else
 void CutsceneReader::Missing(u8*, u32, ReaderStack*)
 {
 }
+#endif
 
 void InitCutsceneModule(u32 initialise, u32 priority)
 {

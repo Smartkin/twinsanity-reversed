@@ -49,10 +49,108 @@ const Matrix4x4* TrackSpace(VideoController* controller)
 {
     return controller->bits.relative != 0 ? &controller->origin : nullptr;
 }
+
+#ifdef TT_LAB_CUTSCENES
+// The context slot's player stopped before a request: a request of the track it holds only faded it back to full volume, and the
+// cutscene never started
+void StopContextSlot()
+{
+    MusicPlayer* player = g_Music->prepared[ContextMusicSlot];
+    if (player == nullptr)
+    {
+        player = g_Music->playing[ContextMusicSlot];
+    }
+
+    if (player == nullptr)
+    {
+        return;
+    }
+
+    g_Music->prepared[ContextMusicSlot] = nullptr;
+    g_Music->playing[ContextMusicSlot] = nullptr;
+    StopMusic(player);
 }
+
+// A cutscene (or music-only one) queued, read, playing or paused is ended before another is queued: retail overwrote it, and a part
+// still being read went on into the new cutscene
+void EndRunning(VideoController* controller)
+{
+    if (controller->state >= VideoController::StateQueued && controller->state <= VideoController::StatePaused)
+    {
+        EndCutscene(controller);
+    }
+}
+#endif
+}
+
+#ifdef TT_LAB_CUTSCENES
+extern "C"
+{
+    // What TT Lab's engine has of its cutscenes (the version of what docs/DEVELOPMENT.md's "TT Lab's cutscenes" promises)
+    extern const u32 g_TtLabCutscenesVersion;
+    const u32 g_TtLabCutscenesVersion = 1;
+}
+
+bool CutsceneHasNoMusic(const VideoController* controller)
+{
+    CutsceneWord settings;
+    settings.value = controller->cutsceneSettings;
+    return settings.noMusic != 0;
+}
+
+bool CutsceneMusicIsKept(const VideoController* controller)
+{
+    CutsceneWord settings;
+    settings.value = controller->cutsceneSettings;
+    return settings.noMusic != 0 || settings.playsOn != 0;
+}
+
+void DropCutscene(Cutscene* cutscene)
+{
+    if (cutscene->reading == 0)
+    {
+        DestroyCutscene(cutscene, DestroyAndFree);
+    }
+}
+
+void EndCutscene(VideoController* controller)
+{
+    u32 state = controller->state == VideoController::StatePaused ? controller->pausedState : controller->state;
+    if (state == VideoController::StatePlaying && controller->bits.musicOnly == 0 && controller->cutscene != nullptr)
+    {
+        GiveBackInstances(controller);
+    }
+
+    StopCutscene(controller);
+    controller->bits.nextPartRead = 0;
+    controller->bits.firstPartRead = 0;
+    controller->bits.waitingForMusic = 0;
+    controller->bits.stopped = 0;
+    controller->bits.skippable = 0;
+    controller->bits.musicOnly = 0;
+    controller->bits.musicAsked = 0;
+    controller->state = VideoController::StateIdle;
+    controller->pausedState = VideoController::StateIdle;
+    controller->currentPart = -1;
+    controller->readPart = 0;
+}
+#endif
 
 u32 QueueObjectMovie(VideoController* controller, GameObject* object, InstanceContext* instance, s32 number)
 {
+#ifdef TT_LAB_CUTSCENES
+    EndRunning(controller);
+    CutsceneWord word;
+    word.value = static_cast<u32>(number);
+    u32 track = QueuedTrack;
+    controller->cutsceneSettings = 0;
+    if (word.ttLab != 0)
+    {
+        number = static_cast<s32>(word.number);
+        track = word.track;
+        controller->cutsceneSettings = word.value & CutsceneWord::Settings;
+    }
+#endif
     controller->object = object;
     controller->currentPart = -1;
     controller->instance = instance;
@@ -71,21 +169,48 @@ u32 QueueObjectMovie(VideoController* controller, GameObject* object, InstanceCo
     controller->bits.stopped = 0;
     controller->bits.musicOnly = 0;
     controller->state = VideoController::StateQueued;
+#ifdef TT_LAB_CUTSCENES
+    if (CutsceneHasNoMusic(controller))
+    {
+        return 1;
+    }
+
+    StopContextSlot();
+#endif
     // Retail bug: the request's bits 20-31 are what the stack held, its loop bit (20) among them: the music loops or not by
     // chance (here it doesn't)
     MusicRequest request;
     request.bits.value = 0;
+#ifdef TT_LAB_CUTSCENES
+    request.bits.track = track;
+    request.bits.loops = word.ttLab != 0 ? word.loops : 0;
+#else
     request.bits.track = QueuedTrack;
+#endif
     request.bits.group = MovieGroup;
     request.left = 1.0f;
     request.right = 1.0f;
     request.fadeTime = 0.0f;
+#ifdef TT_LAB_CUTSCENES
+    // No player took it: the cutscene starts silent (it waited for music that never came)
+    if (PlayMusicRequest(ContextMusicSlot, &request) == 0)
+    {
+        word.value = controller->cutsceneSettings;
+        word.noMusic = 1;
+        controller->cutsceneSettings = word.value;
+    }
+#else
     PlayMusicRequest(ContextMusicSlot, &request);
+#endif
     return 1;
 }
 
 u32 QueueMovie(VideoController* controller, s32 track, TimeClock* clock, u32 loops)
 {
+#ifdef TT_LAB_CUTSCENES
+    EndRunning(controller);
+    controller->cutsceneSettings = 0;
+#endif
     // The request's bits 21-31 are what the stack held in retail (the music doesn't read them)
     MusicRequest request;
     request.bits.value = 0;
@@ -155,6 +280,16 @@ u32 CutsceneSeen(VideoController* controller)
 
 void StopScriptMovie(VideoController* controller)
 {
+#ifdef TT_LAB_CUTSCENES
+    // A cutscene queued, read, playing or paused ends at once (retail played a single part on to its end, and a multi-part one's next
+    // part threw the playing part away with its characters still taken); music only, or nothing running, as retail
+    if (controller->bits.musicOnly == 0 && controller->state >= VideoController::StateQueued &&
+        controller->state <= VideoController::StatePaused)
+    {
+        EndCutscene(controller);
+        return;
+    }
+#endif
     controller->bits.stopped = 1;
     if (controller->state == VideoController::StateReady)
     {
@@ -179,6 +314,30 @@ void StopScriptMovie(VideoController* controller)
 
 void CutscenePartRead(VideoController* controller, Cutscene* cutscene)
 {
+#ifdef TT_LAB_CUTSCENES
+    // The reader only hands over the parts the controller has (game/cutscenereader.cpp). Paused, the first part makes the state it
+    // resumes in Ready (retail made it Ready, and resuming put Queued back), and Ready tries a waiting start every frame
+    if (cutscene == controller->cutscene)
+    {
+        controller->bits.firstPartRead = 1;
+        controller->waitedFrames = 0;
+        if (controller->state == VideoController::StatePaused)
+        {
+            controller->pausedState = VideoController::StateReady;
+            return;
+        }
+
+        controller->state = VideoController::StateReady;
+        UpdateReadyCutscene(controller);
+        return;
+    }
+
+    if (cutscene == controller->nextPart)
+    {
+        controller->waitedFrames = 0;
+        controller->bits.nextPartRead = 1;
+    }
+#else
     u32 state = controller->state;
     if (state == VideoController::StateIdle || state == VideoController::StateFinished ||
         controller->bits.stopped != 0)
@@ -219,12 +378,23 @@ void CutscenePartRead(VideoController* controller, Cutscene* cutscene)
         controller->waitedFrames = 0;
         controller->bits.nextPartRead = 1;
     }
+#endif
 }
 
+#ifdef TT_LAB_CUTSCENES
+void StopCutsceneMusic(VideoController* controller)
+{
+    if (!CutsceneMusicIsKept(controller))
+    {
+        FadeOutMusicSlot(0.0f, ContextMusicSlot);
+    }
+}
+#else
 void StopCutsceneMusic(VideoController*)
 {
     FadeOutMusicSlot(0.0f, ContextMusicSlot);
 }
+#endif
 
 InstanceContext* ModelInstance(VideoController* controller, u16 model)
 {
@@ -355,9 +525,21 @@ void UpdateIdleCutscene(VideoController*)
 {
 }
 
+#ifdef TT_LAB_CUTSCENES
+// A start waiting is tried every frame (retail tried it once, when the part was read, and a cutscene whose music wasn't prepared by
+// then never started)
+void UpdateReadyCutscene(VideoController* controller)
+{
+    if (controller->bits.waitingForMusic != 0)
+    {
+        StartReadCutscene(controller, GetContextClock(controller->instance));
+    }
+}
+#else
 void UpdateReadyCutscene(VideoController*)
 {
 }
+#endif
 
 void UpdatePausedCutscene(VideoController* controller)
 {
